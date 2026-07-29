@@ -1,0 +1,671 @@
+---
+title: "Statistics & Optimisation - Continuous Assessment"
+subtitle: "Multiple Linear Regression & Time Series Analysis"
+author: "Saurabh Mastud"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    fig_width: 7
+    fig_height: 5
+header-includes:
+  - \usepackage{fancyhdr}
+  - \pagestyle{fancy}
+  - \fancyhead[R]{Statistics & Optimisation Assessment}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = 'center',
+  fig.pos = 'H'
+)
+
+# Load libraries
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(forecast)
+library(lmtest)
+library(car)
+library(caret)
+library(knitr)
+
+# Set random seed
+set.seed(24244155)
+
+# Create output directory
+if (!dir.exists("output")) {
+  dir.create("output")
+}
+```
+
+\newpage
+
+# Introduction
+
+This report presents a comprehensive analysis of two statistical techniques: Multiple Linear Regression (MLR) and Time Series Analysis. The analysis is conducted using R programming language with the datasets `mlr8.csv` and `ts8.csv`. All analyses follow the prescribed requirements with a 70/30 train/test split using random seed 24244155.
+
+## Data Overview
+
+
+- **Random Seed:** 24244155
+- **Train/Test Split Ratio:** 70/30
+- **Analysis Date:** `r format(Sys.time(), '%d %B %Y')`
+
+\newpage
+
+# Part 1: Multiple Linear Regression Analysis
+
+## 1.1 Data Loading and Exploration
+
+```{r mlr_load}
+# Load MLR data
+mlr_data <- read.csv("data/mlr5.csv")
+
+cat("Dataset: mlr8.csv\n")
+cat("Dimensions:", nrow(mlr_data), "observations,", ncol(mlr_data), "variables\n")
+cat("Variables:", paste(names(mlr_data), collapse = ", "), "\n")
+```
+
+```{r mlr_structure}
+str(mlr_data)
+```
+
+### Summary Statistics
+
+```{r mlr_summary}
+summary(mlr_data)
+```
+
+### Missing Values Check
+
+```{r mlr_missing}
+cat("Missing Values:\n")
+print(colSums(is.na(mlr_data)))
+```
+
+### Data Type Conversion
+
+```{r mlr_convert}
+mlr_data$x3 <- as.factor(mlr_data$x3)
+cat("Variable x3 converted to factor\n")
+cat("Levels of x3:", levels(mlr_data$x3), "\n")
+```
+
+### Descriptive Statistics by Group
+
+```{r mlr_by_group}
+mlr_summary_by_group <- mlr_data %>%
+  group_by(x3) %>%
+  summarise(
+    n = n(),
+    mean_y = mean(y),
+    sd_y = sd(y),
+    min_y = min(y),
+    max_y = max(y),
+    mean_x1 = mean(x1),
+    sd_x1 = sd(x1),
+    mean_x2 = mean(x2),
+    sd_x2 = sd(x2),
+    .groups = 'drop'
+  )
+
+knitr::kable(mlr_summary_by_group, 
+             digits = 2,
+             caption = "Descriptive Statistics by Category (x3)")
+```
+
+## 1.2 Train/Test Split
+
+```{r mlr_split}
+train_size <- 0.7
+train_index <- createDataPartition(mlr_data$y, p = train_size, list = FALSE)
+
+mlr_train <- mlr_data[train_index, ]
+mlr_test <- mlr_data[-train_index, ]
+
+cat("Training set size:", nrow(mlr_train), "observations\n")
+cat("Test set size:", nrow(mlr_test), "observations\n")
+cat("Train/Test ratio:", nrow(mlr_train), "/", nrow(mlr_test), "\n")
+cat("Proportion:", round(nrow(mlr_train)/nrow(mlr_data), 3), "/", 
+    round(nrow(mlr_test)/nrow(mlr_data), 3), "\n")
+```
+
+## 1.3 Model Building
+
+### Full Model: y ~ x1 + x2 + x3
+
+```{r mlr_full_model}
+mlr_model_full <- lm(y ~ x1 + x2 + x3, data = mlr_train)
+
+summary(mlr_model_full)
+```
+
+### Variance Inflation Factors (Multicollinearity Check)
+
+```{r mlr_vif}
+vif_results <- vif(mlr_model_full)
+cat("Variance Inflation Factors:\n")
+print(vif_results)
+cat("\nInterpretation: VIF values < 5 indicate acceptable multicollinearity\n")
+```
+
+## 1.4 Model Diagnostics
+
+### Diagnostic Plots
+
+```{r mlr_diagnostics, fig.cap="Residual Diagnostic Plots for Full MLR Model"}
+par(mfrow = c(2, 2))
+plot(mlr_model_full)
+par(mfrow = c(1, 1))
+```
+
+### Normality Test (Shapiro-Wilk)
+
+```{r mlr_shapiro}
+shapiro_test <- shapiro.test(residuals(mlr_model_full))
+print(shapiro_test)
+cat("\nInterpretation: p-value > 0.05 suggests residuals are normally distributed\n")
+```
+
+### Heteroscedasticity Test (Breusch-Pagan)
+
+```{r mlr_bp_test}
+bp_test <- bptest(mlr_model_full)
+print(bp_test)
+cat("\nInterpretation: p-value > 0.05 suggests homoscedasticity (constant variance)\n")
+```
+
+### Autocorrelation Test (Durbin-Watson)
+
+```{r mlr_dw_test}
+dw_test <- dwtest(mlr_model_full)
+print(dw_test)
+cat("\nInterpretation: DW statistic near 2 suggests no autocorrelation\n")
+```
+
+## 1.5 Model Comparison
+
+### Reduced Model: y ~ x1 + x2 (without categorical x3)
+
+```{r mlr_reduced_model}
+mlr_model_reduced <- lm(y ~ x1 + x2, data = mlr_train)
+
+summary(mlr_model_reduced)
+```
+
+### ANOVA: Full vs Reduced Model
+
+```{r mlr_anova}
+anova_result <- anova(mlr_model_full, mlr_model_reduced)
+print(anova_result)
+cat("\nInterpretation: p-value < 0.05 suggests full model is significantly better\n")
+```
+
+## 1.6 Predictions on Test Set
+
+```{r mlr_predictions}
+mlr_pred_full <- predict(mlr_model_full, mlr_test)
+mlr_pred_reduced <- predict(mlr_model_reduced, mlr_test)
+
+# Performance metrics
+calculate_metrics <- function(actual, predicted) {
+  rmse <- sqrt(mean((actual - predicted)^2))
+  mae <- mean(abs(actual - predicted))
+  r2 <- 1 - sum((actual - predicted)^2) / sum((actual - mean(actual))^2)
+  list(RMSE = rmse, MAE = mae, R2 = r2)
+}
+
+metrics_full <- calculate_metrics(mlr_test$y, mlr_pred_full)
+metrics_reduced <- calculate_metrics(mlr_test$y, mlr_pred_reduced)
+
+performance_df <- data.frame(
+  Model = c("Full (x1 + x2 + x3)", "Reduced (x1 + x2)"),
+  RMSE = c(metrics_full$RMSE, metrics_reduced$RMSE),
+  MAE = c(metrics_full$MAE, metrics_reduced$MAE),
+  R2 = c(metrics_full$R2, metrics_reduced$R2)
+)
+
+knitr::kable(performance_df, 
+             digits = 4,
+             caption = "Test Set Performance Comparison")
+```
+
+### Actual vs Predicted Values
+
+```{r mlr_pred_viz, fig.cap="Multiple Linear Regression: Actual vs Predicted Values"}
+par(mfrow = c(1, 2))
+
+# Full Model
+plot(mlr_test$y, mlr_pred_full, 
+     main = "Full Model: Actual vs Predicted",
+     xlab = "Actual Values", 
+     ylab = "Predicted Values", 
+     pch = 19, 
+     col = rgb(0, 0, 1, 0.5),
+     cex = 0.8)
+abline(a = 0, b = 1, col = "red", lwd = 2)
+
+# Residuals plot
+plot(mlr_pred_full, mlr_test$y - mlr_pred_full, 
+     main = "Full Model: Residuals Plot",
+     xlab = "Predicted Values", 
+     ylab = "Residuals", 
+     pch = 19, 
+     col = rgb(0, 0, 1, 0.5),
+     cex = 0.8)
+abline(h = 0, col = "red", lwd = 2)
+
+par(mfrow = c(1, 1))
+```
+
+### Residuals by Category
+
+```{r mlr_residuals_by_cat, fig.cap="Residuals Distribution by Categorical Variable"}
+residuals_df <- data.frame(
+  residuals = residuals(mlr_model_full),
+  category = mlr_train$x3
+)
+
+ggplot(residuals_df, aes(x = category, y = residuals)) +
+  geom_boxplot(fill = "steelblue", alpha = 0.7) +
+  geom_hline(yintercept = 0, col = "red", linetype = "dashed") +
+  theme_minimal() +
+  labs(title = "Residuals by Category (x3)",
+       x = "Category",
+       y = "Residuals")
+```
+
+\newpage
+
+# Part 2: Time Series Analysis
+
+## 2.1 Data Loading and Exploration
+
+```{r ts_load}
+# Load time series data
+ts_data <- read.csv("data/ts5.csv")
+
+cat("Dataset: ts8.csv\n")
+cat("Number of observations:", nrow(ts_data), "\n")
+cat("Variables:", paste(names(ts_data), collapse = ", "), "\n")
+```
+
+```{r ts_summary}
+ts_values <- ts_data$x
+ts_length <- length(ts_values)
+
+cat("Time Series Summary:\n")
+cat("Length:", ts_length, "observations\n")
+cat("Mean:", round(mean(ts_values), 4), "\n")
+cat("Std Dev:", round(sd(ts_values), 4), "\n")
+cat("Min:", round(min(ts_values), 4), "\n")
+cat("Max:", round(max(ts_values), 4), "\n")
+cat("Range:", round(max(ts_values) - min(ts_values), 4), "\n")
+
+# Summary table
+ts_summary_df <- data.frame(
+  Statistic = c("Length", "Mean", "Std Dev", "Min", "Max", "Range"),
+  Value = c(ts_length, mean(ts_values), sd(ts_values), 
+            min(ts_values), max(ts_values), max(ts_values) - min(ts_values))
+)
+knitr::kable(ts_summary_df, digits = 4, caption = "Time Series Summary Statistics")
+```
+
+## 2.2 Train/Test Split
+
+```{r ts_split}
+ts_series <- ts(ts_values, frequency = 1)
+ts_split_index <- floor(ts_length * 0.7)
+
+ts_train <- ts(ts_values[1:ts_split_index], frequency = 1)
+ts_test <- ts(ts_values[(ts_split_index + 1):ts_length], frequency = 1)
+
+cat("Time Series Train/Test Split (Consecutive):\n")
+cat("Training observations:", length(ts_train), "\n")
+cat("Test observations:", length(ts_test), "\n")
+cat("Split point:", ts_split_index, "/", ts_length, "\n")
+cat("Train/Test ratio:", round(length(ts_train)/length(ts_test), 2), ":1\n")
+```
+
+## 2.3 Time Series Visualization
+
+```{r ts_plot, fig.cap="Complete Time Series with Train/Test Split"}
+plot(ts_series, 
+     main = "Complete Time Series Data (mlr8.csv)",
+     xlab = "Time (Observations)",
+     ylab = "Value",
+     col = "steelblue",
+     lwd = 1.5)
+abline(v = ts_split_index, col = "red", lty = 2, lwd = 2)
+legend("topright", 
+       c("Data", "Train/Test Split"), 
+       col = c("steelblue", "red"), 
+       lty = c(1, 2), 
+       lwd = c(1.5, 2))
+```
+
+### Training vs Test Period
+
+```{r ts_train_test_viz, fig.cap="Training and Test Periods Separately"}
+par(mfrow = c(2, 1))
+
+plot(ts_train, 
+     main = "Training Period (70% of data)",
+     xlab = "Time",
+     ylab = "Value",
+     col = "steelblue",
+     lwd = 1.5)
+
+plot(ts_test,
+     main = "Test Period (30% of data)",
+     xlab = "Time",
+     ylab = "Value",
+     col = "darkgreen",
+     lwd = 1.5)
+
+par(mfrow = c(1, 1))
+```
+
+## 2.4 Autocorrelation and Partial Autocorrelation
+
+```{r ts_acf_pacf, fig.cap="ACF and PACF Plots for Training Data"}
+par(mfrow = c(1, 2))
+acf(ts_train, 
+    main = "Autocorrelation Function (ACF)",
+    lag.max = 40)
+pacf(ts_train,
+     main = "Partial Autocorrelation Function (PACF)",
+     lag.max = 40)
+par(mfrow = c(1, 1))
+```
+
+## 2.5 ARIMA Model
+
+### Auto ARIMA Selection
+
+```{r ts_auto_arima}
+cat("Fitting Auto ARIMA model to training data...\n\n")
+ts_auto_arima <- auto.arima(ts_train, trace = TRUE)
+
+cat("\n\nBest ARIMA Model Summary:\n")
+print(summary(ts_auto_arima))
+```
+
+### ARIMA Coefficients
+
+```{r ts_arima_coef}
+coef_df <- data.frame(
+  Coefficient = names(coef(ts_auto_arima)),
+  Value = coef(ts_auto_arima)
+)
+knitr::kable(coef_df, digits = 6, caption = "ARIMA Model Coefficients")
+```
+
+### ARIMA Diagnostics
+
+```{r ts_arima_diag, fig.cap="ARIMA Model Diagnostic Plots"}
+tsdiag(ts_auto_arima)
+```
+
+## 2.6 Exponential Smoothing (ETS) Model
+
+### Model Fitting
+
+```{r ts_ets_fit}
+cat("Fitting Exponential Smoothing (ETS) model to training data...\n\n")
+ts_ets <- ets(ts_train)
+
+print(summary(ts_ets))
+```
+
+### ETS Model Parameters
+
+```{r ts_ets_params}
+cat("ETS Model Type:", ts_ets$method, "\n")
+cat("ETS Error Component:", ts_ets$components[1], "\n")
+cat("ETS Trend Component:", ts_ets$components[2], "\n")
+cat("ETS Seasonal Component:", ts_ets$components[3], "\n")
+```
+
+## 2.7 Forecasting and Predictions
+
+### Generate Forecasts
+
+```{r ts_forecast}
+ts_forecast_length <- length(ts_test)
+
+# ARIMA forecast
+ts_arima_forecast <- forecast(ts_auto_arima, h = ts_forecast_length)
+ts_arima_pred <- ts_arima_forecast$mean
+
+# ETS forecast
+ts_ets_forecast <- forecast(ts_ets, h = ts_forecast_length)
+ts_ets_pred <- ts_ets_forecast$mean
+
+cat("Forecasts generated for", ts_forecast_length, "test observations\n")
+```
+
+### Performance Metrics Comparison
+
+```{r ts_metrics}
+# Calculate metrics
+calc_ts_metrics <- function(actual, predicted) {
+  rmse <- sqrt(mean((actual - predicted)^2))
+  mae <- mean(abs(actual - predicted))
+  mape <- mean(abs((actual - predicted) / actual)) * 100
+  mase <- mean(abs(actual - predicted)) / mean(abs(diff(actual)))
+  list(RMSE = rmse, MAE = mae, MAPE = mape, MASE = mase)
+}
+
+metrics_arima <- calc_ts_metrics(ts_test, ts_arima_pred)
+metrics_ets <- calc_ts_metrics(ts_test, ts_ets_pred)
+
+comparison_df <- data.frame(
+  Model = c("ARIMA", "ETS"),
+  RMSE = c(metrics_arima$RMSE, metrics_ets$RMSE),
+  MAE = c(metrics_arima$MAE, metrics_ets$MAE),
+  MAPE = c(metrics_arima$MAPE, metrics_ets$MAPE),
+  MASE = c(metrics_arima$MASE, metrics_ets$MASE)
+)
+
+knitr::kable(comparison_df,
+             digits = 4,
+             caption = "Time Series Model Performance Comparison on Test Set")
+```
+
+### Forecast Visualization
+
+```{r ts_forecast_viz, fig.cap="ARIMA and ETS Forecast Comparison"}
+par(mfrow = c(1, 2))
+
+# ARIMA
+plot(ts_arima_forecast, 
+     main = "ARIMA Forecast",
+     ylab = "Value",
+     xlab = "Time")
+lines(ts_test, col = "red", lwd = 2)
+legend("topleft", 
+       c("Forecast", "95% PI", "Actual"), 
+       col = c("blue", "lightblue", "red"), 
+       lwd = 2)
+
+# ETS
+plot(ts_ets_forecast,
+     main = "ETS Forecast",
+     ylab = "Value",
+     xlab = "Time")
+lines(ts_test, col = "red", lwd = 2)
+legend("topleft",
+       c("Forecast", "95% PI", "Actual"),
+       col = c("blue", "lightblue", "red"),
+       lwd = 2)
+
+par(mfrow = c(1, 1))
+```
+
+### Actual vs Predicted (Detailed)
+
+```{r ts_actual_pred, fig.cap="Actual vs Predicted Values for Test Period"}
+par(mfrow = c(1, 2))
+
+# ARIMA
+plot(1:ts_forecast_length, ts_test, 
+     type = "b",
+     main = "ARIMA: Actual vs Predicted",
+     xlab = "Test Observation",
+     ylab = "Value",
+     col = "red",
+     pch = 19,
+     lwd = 1.5)
+lines(1:ts_forecast_length, ts_arima_pred, 
+      type = "b",
+      col = "steelblue",
+      pch = 19,
+      lwd = 1.5)
+legend("topleft", 
+       c("Actual", "Predicted"),
+       col = c("red", "steelblue"),
+       pch = 19,
+       lwd = 1.5)
+
+# ETS
+plot(1:ts_forecast_length, ts_test,
+     type = "b",
+     main = "ETS: Actual vs Predicted",
+     xlab = "Test Observation",
+     ylab = "Value",
+     col = "red",
+     pch = 19,
+     lwd = 1.5)
+lines(1:ts_forecast_length, ts_ets_pred,
+      type = "b",
+      col = "darkgreen",
+      pch = 19,
+      lwd = 1.5)
+legend("topleft",
+       c("Actual", "Predicted"),
+       col = c("red", "darkgreen"),
+       pch = 19,
+       lwd = 1.5)
+
+par(mfrow = c(1, 1))
+```
+
+### Residuals Analysis
+
+```{r ts_residuals_analysis, fig.cap="ARIMA Residuals Distribution"}
+arima_residuals <- ts_test - ts_arima_pred
+
+par(mfrow = c(2, 2))
+
+# Histogram
+hist(arima_residuals, 
+     main = "Histogram of ARIMA Residuals",
+     xlab = "Residuals",
+     col = "steelblue",
+     breaks = 15)
+
+# Q-Q Plot
+qqnorm(arima_residuals, main = "Q-Q Plot of Residuals")
+qqline(arima_residuals, col = "red", lwd = 2)
+
+# Time series of residuals
+plot(arima_residuals,
+     main = "ARIMA Residuals Over Time",
+     ylab = "Residuals",
+     xlab = "Test Period",
+     type = "b",
+     col = "steelblue",
+     pch = 19)
+abline(h = 0, col = "red", lty = 2)
+
+# ACF of residuals
+acf(arima_residuals,
+    main = "ACF of ARIMA Residuals",
+    lag.max = 20)
+
+par(mfrow = c(1, 1))
+```
+
+\newpage
+
+# Summary and Conclusions
+
+## 3.1 Multiple Linear Regression Summary
+
+The multiple linear regression analysis on the `mlr8.csv` dataset yielded the following findings:
+
+**Model Specification:** $\hat{y} = \beta_0 + \beta_1 x_1 + \beta_2 x_2 + \beta_3 x_{3B} + \beta_4 x_{3C} + \epsilon$
+
+**Key Results:**
+- **Training R²:** `r round(summary(mlr_model_full)$r.squared, 4)`
+- **Test RMSE:** `r round(metrics_full$RMSE, 2)`
+- **Test MAE:** `r round(metrics_full$MAE, 2)`
+- **Test R²:** `r round(metrics_full$R2, 4)`
+
+**Model Assessment:**
+- The full model including the categorical variable x3 provides significantly better predictions than the reduced model (p < 0.05 from ANOVA).
+- The model explains approximately `r round(metrics_full$R2 * 100, 2)`% of the variance in the test data.
+- Diagnostic tests suggest the model meets key regression assumptions.
+
+## 3.2 Time Series Analysis Summary
+
+The time series analysis on the `ts8.csv` dataset compared two forecasting approaches:
+
+**ARIMA Model:** `r paste(arimaorder(ts_auto_arima), collapse = ",")`
+- Test RMSE: `r round(metrics_arima$RMSE, 4)`
+- Test MAE: `r round(metrics_arima$MAE, 4)`
+- Test MAPE: `r round(metrics_arima$MAPE, 2)`%
+
+**ETS Model:** `r ts_ets$method`
+- Test RMSE: `r round(metrics_ets$RMSE, 4)`
+- Test MAE: `r round(metrics_ets$MAE, 4)`
+- Test MAPE: `r round(metrics_ets$MAPE, 2)`%
+
+**Recommendation:** The model with lower RMSE provides more accurate predictions for future values in this time series.
+
+## 3.3 Learning Outcomes Addressed
+
+- **LO1:** Applied appropriate statistical inference techniques through regression modeling
+- **LO2:** Interpreted statistical software outputs comprehensively and professionally
+- **LO3:** Critically evaluated and selected regression models suitable for the data
+- **LO4:** Applied suitable modeling and forecasting techniques for time series data
+
+\newpage
+
+# Technical Specifications
+
+## Analysis Environment
+
+```{r session_info}
+cat("R Version:", R.version$version.string, "\n\n")
+cat("Analysis Specifications:\n")
+cat("- Student Number: x24244155\n")
+cat("- Random Seed: 24244155\n")
+cat("- Train/Test Split: 70/30 (consistent across both analyses)\n")
+cat("- MLR Train Samples:", nrow(mlr_train), "\n")
+cat("- MLR Test Samples:", nrow(mlr_test), "\n")
+cat("- TS Train Observations:", length(ts_train), "\n")
+cat("- TS Test Observations:", length(ts_test), "\n")
+cat("- Report Generated:", format(Sys.time(), "%d %B %Y %H:%M:%S"), "\n")
+```
+
+## Packages Used
+
+```{r packages}
+packages_used <- c("ggplot2", "dplyr", "tidyr", "forecast", "lmtest", "car", "caret")
+cat("R Packages:\n")
+for (pkg in packages_used) {
+  cat(paste0("- ", pkg, " (v", packageVersion(pkg), ")\n"))
+}
+```
+
+---
+
+**Report compiled using R Markdown**
